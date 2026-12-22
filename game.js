@@ -4,12 +4,25 @@
 const canvas = document.getElementById("game-canvas");
 const context = canvas.getContext("2d");
 
+const GameState = Object.freeze({
+  TITLE: "TITLE",
+  LEVEL_INTRO: "LEVEL_INTRO",
+  PLAYING: "PLAYING",
+  PAUSED: "PAUSED",
+  LEVEL_COMPLETE: "LEVEL_COMPLETE",
+  GAME_OVER: "GAME_OVER",
+  GAME_COMPLETE: "GAME_COMPLETE",
+});
+
 const game = {
   width: canvas.width,
   height: canvas.height,
   elapsed: 0,
+  stateElapsed: 0,
   previousTime: 0,
   pointerActive: false,
+  state: GameState.TITLE,
+  level: 1,
 };
 
 function initialize() {
@@ -19,12 +32,21 @@ function initialize() {
 
   context.imageSmoothingEnabled = true;
   bindInput();
+  setState(GameState.TITLE);
   requestAnimationFrame(gameLoop);
 }
 
 // Update
 function update(deltaTime) {
   game.elapsed += deltaTime;
+  game.stateElapsed += deltaTime;
+
+  if (
+    game.state === GameState.LEVEL_INTRO &&
+    game.stateElapsed >= 1.8
+  ) {
+    setState(GameState.PLAYING);
+  }
 }
 
 // Render
@@ -49,7 +71,7 @@ function render() {
   context.fillRect(0, 0, width, height);
 
   drawLabDetails(elapsed);
-  drawTitle(elapsed);
+  drawStateOverlay(elapsed);
 }
 
 function drawLabDetails(elapsed) {
@@ -80,7 +102,50 @@ function drawLabDetails(elapsed) {
   context.restore();
 }
 
-function drawTitle(elapsed) {
+function drawStateOverlay(elapsed) {
+  const stateViews = {
+    [GameState.TITLE]: {
+      title: "TUNGSTEN GLOW",
+      detail: "RHYTHM SYSTEM ONLINE",
+      instruction: "PRESS ENTER TO BEGIN",
+    },
+    [GameState.LEVEL_INTRO]: {
+      title: `LEVEL ${game.level}`,
+      detail: "CALIBRATING TUNGSTEN CORE",
+      instruction: "GET READY...",
+    },
+    [GameState.PLAYING]: {
+      title: `LEVEL ${game.level}`,
+      detail: "CORE ACTIVE",
+      instruction: "PRESS P OR ESC TO PAUSE",
+    },
+    [GameState.PAUSED]: {
+      title: "PAUSED",
+      detail: "SYSTEM HOLD",
+      instruction: "PRESS P OR ESC TO RESUME",
+    },
+    [GameState.LEVEL_COMPLETE]: {
+      title: "LEVEL COMPLETE",
+      detail: "TUNGSTEN CORE STABLE",
+      instruction: "PRESS ENTER TO CONTINUE",
+    },
+    [GameState.GAME_OVER]: {
+      title: "GAME OVER",
+      detail: "CORE SIGNAL LOST",
+      instruction: "PRESS R TO RESTART",
+    },
+    [GameState.GAME_COMPLETE]: {
+      title: "GAME COMPLETE",
+      detail: "ALL CORES STABILIZED",
+      instruction: "PRESS ENTER TO RETURN TO TITLE",
+    },
+  };
+
+  const view = stateViews[game.state];
+  if (!view) {
+    throw new Error(`Unknown game state: ${game.state}`);
+  }
+
   const glow = 14 + Math.sin(elapsed * 2) * 4;
 
   context.save();
@@ -90,12 +155,16 @@ function drawTitle(elapsed) {
   context.fillStyle = "#eef8fb";
   context.shadowColor = "rgba(255, 177, 92, 0.72)";
   context.shadowBlur = glow;
-  context.fillText("TUNGSTEN GLOW", game.width / 2, game.height * 0.42);
+  context.fillText(view.title, game.width / 2, game.height * 0.38);
 
   context.shadowBlur = 0;
-  context.font = "500 20px Arial, Helvetica, sans-serif";
+  context.font = "500 18px Arial, Helvetica, sans-serif";
   context.fillStyle = "rgba(190, 214, 222, 0.72)";
-  context.fillText("RHYTHM SYSTEM ONLINE", game.width / 2, game.height * 0.54);
+  context.fillText(view.detail, game.width / 2, game.height * 0.48);
+
+  context.font = "600 24px Arial, Helvetica, sans-serif";
+  context.fillStyle = "#ffb65d";
+  context.fillText(view.instruction, game.width / 2, game.height * 0.58);
   context.restore();
 }
 
@@ -110,20 +179,37 @@ function gameLoop(timestamp) {
   requestAnimationFrame(gameLoop);
 }
 
+function setState(nextState) {
+  if (!Object.values(GameState).includes(nextState)) {
+    throw new Error(`Invalid game state: ${nextState}`);
+  }
+
+  game.state = nextState;
+  game.stateElapsed = 0;
+}
+
+function beginGame() {
+  game.level = 1;
+  setState(GameState.LEVEL_INTRO);
+}
+
+function restartGame() {
+  game.level = 1;
+  game.elapsed = 0;
+  setState(GameState.LEVEL_INTRO);
+}
+
+function togglePause() {
+  if (game.state === GameState.PLAYING) {
+    setState(GameState.PAUSED);
+  } else if (game.state === GameState.PAUSED) {
+    setState(GameState.PLAYING);
+  }
+}
+
 // Input
 function bindInput() {
-  window.addEventListener("keydown", (event) => {
-    if (event.code === "Space") {
-      event.preventDefault();
-      game.pointerActive = true;
-    }
-  });
-
-  window.addEventListener("keyup", (event) => {
-    if (event.code === "Space") {
-      game.pointerActive = false;
-    }
-  });
+  window.addEventListener("keydown", handleKeyDown);
 
   canvas.addEventListener("pointerdown", () => {
     game.pointerActive = true;
@@ -136,6 +222,33 @@ function bindInput() {
   canvas.addEventListener("pointerleave", () => {
     game.pointerActive = false;
   });
+}
+
+function handleKeyDown(event) {
+  if (event.repeat) {
+    return;
+  }
+
+  switch (event.code) {
+    case "Enter":
+      if (game.state === GameState.TITLE) {
+        beginGame();
+      } else if (game.state === GameState.LEVEL_COMPLETE) {
+        setState(GameState.LEVEL_INTRO);
+      } else if (game.state === GameState.GAME_OVER) {
+        restartGame();
+      } else if (game.state === GameState.GAME_COMPLETE) {
+        setState(GameState.TITLE);
+      }
+      break;
+    case "KeyP":
+    case "Escape":
+      togglePause();
+      break;
+    case "KeyR":
+      restartGame();
+      break;
+  }
 }
 
 initialize();
